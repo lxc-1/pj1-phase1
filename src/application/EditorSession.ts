@@ -9,21 +9,28 @@ import type { CommandContext } from "./CommandContext.js";
 import { CommandManager } from "./CommandManager.js";
 import type { EditingCommand } from "./commands/EditingCommand.js";
 import type { FilePort } from "./ports/FilePort.js";
+import type { PluginHost } from "../extensions/PluginHost.js";
+import type { Shape } from "../domain/shapes/Shape.js";
 
 export class EditorSession implements CommandContext {
   private document: SvgDocument | null = null;
-  private readonly factory = new ShapeFactory();
-  private readonly parser = new SvgParser(this.factory);
+  private readonly factory: ShapeFactory;
+  private readonly parser: SvgParser;
   private readonly serializer = new SvgSerializer();
-  private readonly treeRenderer = new TreeRenderer();
+  private readonly treeRenderer: TreeRenderer;
   private readonly showRenderer = new ShowRenderer();
   private readonly history = new CommandManager();
 
-  public constructor(private readonly files: FilePort) {}
+  public constructor(private readonly files: FilePort, private readonly plugins: PluginHost) {
+    this.factory = new ShapeFactory(plugins);
+    this.parser = new SvgParser(this.factory);
+    this.treeRenderer = new TreeRenderer(plugins.listTreeDecorators());
+  }
 
   public init(width = 800, height = 600): string {
     this.document = new SvgDocument(width, height);
     this.history.markIoBoundary();
+    this.captureDecoratorBaselines();
     return "canvas " + this.document.sizeLabel() + " created";
   }
 
@@ -34,6 +41,7 @@ export class EditorSession implements CommandContext {
     const result = this.parser.parse(source, path);
     this.document = result.document;
     this.history.markIoBoundary();
+    this.captureDecoratorBaselines();
     return [...result.warnings, "read " + path + " (" + result.document.countElements() + " elements)"];
   }
 
@@ -45,6 +53,7 @@ export class EditorSession implements CommandContext {
     catch { throw new EditorError("cannot write file: " + target); }
     document.setSourcePath(target);
     this.history.markIoBoundary();
+    this.captureDecoratorBaselines();
     return "saved to " + target + " (" + document.countElements() + " elements)";
   }
 
@@ -64,4 +73,16 @@ export class EditorSession implements CommandContext {
   public requireDocument(): SvgDocument { if (!this.document) throw new EditorError("no document. use 'init' or 'read' first"); return this.document; }
   public replaceDocument(document: SvgDocument): void { this.document = document; }
   public getShapeFactory(): ShapeFactory { return this.factory; }
+  public applyAttribute(shape: Shape, attribute: string, value: string): void {
+    const matches = this.plugins.listAttributeHandlers().filter((handler) => handler.handles(shape, attribute));
+    if (matches.length > 1) throw new EditorError("ambiguous attribute handler: " + attribute + " for " + shape.getId());
+    const handler = matches[0];
+    if (handler) handler.apply(shape, attribute, value, this.requireDocument());
+    else shape.setAttribute(attribute, value);
+  }
+
+  private captureDecoratorBaselines(): void {
+    const document = this.requireDocument();
+    for (const decorator of this.plugins.listTreeDecorators()) decorator.captureBaseline?.(document);
+  }
 }

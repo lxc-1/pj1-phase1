@@ -24,6 +24,7 @@ export abstract class Shape {
   public bindParent(parent: ShapeContainer | null): void { this.parent = parent; }
   public findById(id: string): Shape | null { return this.id === id ? this : null; }
   public countElements(): number { return 1; }
+  public getChildren(): readonly Shape[] { return []; }
 
   public setAttribute(name: string, value: string): void {
     if (name === "fill" || name === "stroke") {

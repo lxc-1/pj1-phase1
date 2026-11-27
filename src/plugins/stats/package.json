@@ -1,0 +1,6 @@
+{
+  "name": "@svgframe/plugin-command-stats",
+  "private": true,
+  "type": "module",
+  "contributes": { "commands": ["stats"] }
+}

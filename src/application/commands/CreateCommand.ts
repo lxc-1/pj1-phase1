@@ -15,7 +15,6 @@ export class CreateCommand extends SnapshotCommand {
 
   protected perform(context: CommandContext): CommandResult {
     const document = context.requireDocument();
-    document.assertIdAvailable(this.id);
     let parent: ShapeContainer = document;
     if (this.parentId) {
       const candidate = document.findShape(this.parentId);
@@ -24,11 +23,19 @@ export class CreateCommand extends SnapshotCommand {
       parent = candidate;
     }
     const shape = context.getShapeFactory().create(this.type, this.id, this.args);
+    const subtree = this.flatten(shape);
+    const ids = subtree.map((item) => item.getId());
+    if (new Set(ids).size !== ids.length) throw new EditorError("duplicate id in created shape: " + this.id);
+    ids.forEach((id) => document.assertIdAvailable(id));
     parent.insertChild(shape);
     const label = shape.getTagName() + "#" + shape.getId();
     return {
       forward: label + " created" + (parent instanceof GroupShape ? " in " + parent.containerLabel() : ""),
       undo: label + " removed",
     };
+  }
+
+  private flatten(shape: import("../../domain/shapes/Shape.js").Shape): import("../../domain/shapes/Shape.js").Shape[] {
+    return [shape, ...shape.getChildren().flatMap((child) => this.flatten(child))];
   }
 }

@@ -21,6 +21,7 @@ export class SvgDocument implements ShapeContainer {
   public setSize(width: number, height: number): void { if (width <= 0 || height <= 0) throw new EditorError("canvas dimensions must be positive"); this.width = width; this.height = height; }
   public getChildren(): readonly Shape[] { return this.children; }
   public containerLabel(): string { return "svg"; }
+  public allowsChildMutation(_shape: Shape, _mutation: import("./ShapeContainer.js").ChildMutation): boolean { return true; }
   public indexOf(shape: Shape): number { return this.children.indexOf(shape); }
   public insertChild(shape: Shape, index = this.children.length): void { if (shape.getParent()) throw new EditorError("shape already has a parent: " + shape.getId()); this.children.splice(index, 0, shape); shape.bindParent(this); }
   public removeChild(shape: Shape): number { const index = this.indexOf(shape); if (index < 0) throw new EditorError("shape is not a child: " + shape.getId()); this.children.splice(index, 1); shape.bindParent(null); return index; }

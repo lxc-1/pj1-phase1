@@ -4,6 +4,7 @@ import type { Shape } from "../../domain/shapes/Shape.js";
 import type { CommandContext } from "../CommandContext.js";
 import type { CommandResult } from "./CommandResult.js";
 import { SnapshotCommand } from "./SnapshotCommand.js";
+import { assertShapeMutationAllowed } from "./ShapeMutation.js";
 
 export class GroupCommand extends SnapshotCommand {
   public constructor(private readonly groupId: string, private readonly shapeIds: readonly string[]) { super(); }
@@ -14,6 +15,7 @@ export class GroupCommand extends SnapshotCommand {
     if (this.shapeIds.length === 0) throw new EditorError("group requires at least one shape");
     if (new Set(this.shapeIds).size !== this.shapeIds.length) throw new EditorError("group contains duplicate shape ids");
     const shapes = this.shapeIds.map((id) => document.requireShape(id));
+    shapes.forEach((shape) => assertShapeMutationAllowed(shape, "reparent"));
     this.assertNoAncestorConflict(shapes);
     const targetParent = shapes[0]!.getParent();
     if (!targetParent) throw new Error("shape has no parent");
