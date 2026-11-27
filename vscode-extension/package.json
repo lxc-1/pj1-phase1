@@ -1,0 +1,27 @@
+{
+  "name": "svg-structure-tools",
+  "displayName": "SVG Structure Tools",
+  "description": "Adds an Explorer badge and native Outline symbols for SVG files.",
+  "version": "0.1.0",
+  "publisher": "svgframe-lab",
+  "private": true,
+  "type": "commonjs",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Other", "Programming Languages"],
+  "activationEvents": ["onStartupFinished", "onLanguage:svg", "onLanguage:xml"],
+  "main": "./out/extension.js",
+  "contributes": {
+    "languages": [
+      { "id": "svg", "aliases": ["SVG", "svg"], "extensions": [".svg"] }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p tsconfig.json",
+    "test": "tsc -p tsconfig.json && node --test out/test/svgOutline.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.9.0"
+  }
+}
