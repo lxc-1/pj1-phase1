@@ -1,5 +1,8 @@
 node_modules/
 dist/
+vscode-extension/out/
+vscode-extension/.test-user-data/
+vscode-extension/.test-extensions/
 *.svg
 !examples/*.svg
 .DS_Store

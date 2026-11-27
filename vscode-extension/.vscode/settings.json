@@ -1,0 +1,7 @@
+{
+  "workbench.editorAssociations": {
+    "*.svg": "default"
+  },
+  "explorer.fileNesting.enabled": false,
+  "outline.showFiles": true
+}

@@ -7,8 +7,9 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "cli": "tsc -p tsconfig.json && node dist/cli/main.js",
-    "test": "tsc -p tsconfig.json && node --test dist/test/editor.commands.test.js dist/test/persistence.test.js",
-    "check": "tsc -p tsconfig.json && node --test dist/test/editor.commands.test.js dist/test/persistence.test.js"
+    "test": "tsc -p tsconfig.json && node --test dist/test/editor.commands.test.js dist/test/persistence.test.js dist/test/plugins.integration.test.js dist/test/plugin.loader.test.js",
+    "test:extension": "tsc -p vscode-extension/tsconfig.json && node --test vscode-extension/out/test/svgOutline.test.js",
+    "check": "tsc -p tsconfig.json && node --test dist/test/editor.commands.test.js dist/test/persistence.test.js dist/test/plugins.integration.test.js dist/test/plugin.loader.test.js && tsc -p vscode-extension/tsconfig.json && node --test vscode-extension/out/test/svgOutline.test.js"
   },
   "engines": {
     "node": ">=20"
