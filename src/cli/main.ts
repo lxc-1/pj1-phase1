@@ -24,7 +24,7 @@ const terminal = Boolean(input.isTTY && output.isTTY);
 const readline = createInterface({ input, output, terminal });
 
 startupErrors.forEach((message) => console.log(message));
-console.log("svg-editor 0.1 鈥?type 'help' for commands");
+console.log("svg-editor 0.1 — type 'help' for commands");
 if (terminal) readline.setPrompt("svg> ");
 if (terminal) readline.prompt();
 

@@ -1,0 +1,19 @@
+Box plugin replay
+=================
+> init 640 480
+canvas 640x480 created
+> create box b1 10 20 160 70 "Hello"
+box#b1 created
+> set b1 fill steelblue
+box#b1 updated: fill="steelblue"
+> set b1 label "Phase 2"
+box#b1 updated: label="Phase 2"
+> tree
+svg (640x480) *
+└── box#b1 (box) *
+    ├── rect#b1-rect  x=10 y=20 w=160 h=70 fill=steelblue *
+    └── text#b1-label  (30,55) "Phase 2" *
+> undo
+box#b1 restored: label
+> redo
+box#b1 updated: label="Phase 2"

@@ -1,162 +1,184 @@
-# CLI SVG Editor 项目说明
+# PJ1 Phase 2 项目说明
 
-## 架构方案
+## 1. 交付概览
 
-### 模块划分
+Phase 2 保留 Phase 1 的命令、SVG 读写和 undo/redo 行为，同时把原先集中在 `CommandDispatcher`、`ShapeFactory` 和 `TreeRenderer` 中的变化点改造成插件注册表。新增 VSCode 扩展为普通 `.svg` 文件提供 Explorer `[]` 标记，并将 SVG 元素以 `tag#id` 形式映射到原生 Outline。
 
-| 目录 | 职责 |
-|---|---|
-| **src/domain** | SVG 文档与图形对象、组合树、图形工厂、XML 解析与序列化、tree/show 渲染。这里不依赖命令行和文件系统。 |
-| **src/application** | 编辑会话、命令对象、undo/redo 历史和外部能力端口。负责组织用例，不直接调用 Node 文件 API。 |
-| **src/infrastructure** | FilePort 的文件系统实现，隔离 node:fs/promises。 |
-| **src/cli** | 参数分词、命令分发、帮助文本和 REPL；main.ts 同时是组合根，负责注入 FileGateway。 |
-| **src/test** | 命令行为、层级变化、错误原子性和 SVG 往返测试。 |
-| **examples** | 可直接回放的命令文件和对应 SVG 结果。 |
+可复现验证结果：CLI 20/20、VSCode 解析 3/3；其中 Phase 1 的 11 个测试全部继续通过。详细输出见 `docs/verification/test-results.md`。
 
-~~~plantuml
+## 2. 扩展点设计
+
+四类扩展点统一定义在 `src/extensions/ExtensionContracts.ts`，由 `PluginHost` 管理。插件先向临时事务注册，激活完成后再检查清单和全局重名；任一步失败都不提交该插件的任何贡献。
+
+| 扩展点 | 主要接口 | 核心调用位置 | 已有实现 | 明确约束/错误 |
+|---|---|---|---|---|
+| 图形 | `ShapeProvider` | `ShapeFactory.create/fromSvg` | 六种内置图形、`box` | 名称重复拒绝；插件已加载时畸形 box 拒绝读取；未加载时按普通 `g` 降级 |
+| CLI 命令 | `CliCommand` | `CommandDispatcher.dispatch` | Phase 1 命令、`stats`、`dir` | 未注册命令返回 `unknown command`；同名命令拒绝 |
+| 树标签 | `TreeDecorator` | `TreeRenderer.decorate` | `box-type-label`、`modified-star` | 标签按注册顺序拼接；装饰器只能返回文本，不修改文档 |
+| 属性行为 | `AttributeHandler` | `EditorSession.applyAttribute` | `box-attributes` | 同一属性命中多个处理器时拒绝；失败由 `SnapshotCommand` 整体回滚 |
+
+`SvgPlugin.manifest.contributes` 必须与激活期间的实际注册逐项一致。缺注册、多注册、重复注册或 `activate` 抛错都会产生稳定错误，且不污染已有注册表。这一约束让配置加载器能够记录失败、继续加载后续插件，并保证内置功能仍可启动。
+
+### 新增插件验证
+
+- `stats`：遍历组合树，统计叶子图形和容器数量，验证命令扩展与既有模型遍历复用。
+- `dir`：通过 `DirectoryPort` 读取当前目录，验证命令插件、端口替身、真实适配器、空目录、排序及失败路径。
+- `box`：同时贡献图形、属性行为和树标签。它由受保护的 rect 与 text 组成，支持创建、嵌套、移动、读写和整体 undo/redo。
+- `modified-star`：比较当前序列化结果与最近一次 `init/read/save` 的基线，为根、变化节点和祖先追加 `*`。
+
+## 3. 插件装配
+
+### 代码装配
+
+`src/composition/createHost.ts` 先激活 `BuiltinShapesPlugin` 和 `BuiltinCommandsPlugin`，再按顺序激活四个示例插件。该方式类型明确，适合发行版的固定插件集合。
+
+### 配置装配
+
+`ConfigPluginLoader` 读取根目录 `plugins.config.json`：
+
+```json
+{
+  "plugins": [
+    { "module": "./dist/plugins/stats/index.js" },
+    { "module": "./dist/plugins/dir/index.js", "enabled": true },
+    { "module": "./dist/plugins/box/index.js", "options": {} }
+  ]
+}
+```
+
+`module` 可使用相对路径、绝对路径或包名；`enabled: false` 跳过插件，`options` 原样传给 `activate`。加载器覆盖配置损坏、模块不存在、无 default export、导出形状错误、清单不一致、激活异常和重复注册，并在单个插件失败后继续。
+
+测试证明代码装配和配置装配执行同一命令序列时得到逐字节一致的 SVG。
+
+## 4. 重构前后架构
+
+### Phase 1
+
+```plantuml
+@startuml
+[CLI Dispatcher] --> [按命令名 switch]
+[EditorSession] --> [ShapeFactory switch]
+[ShapeFactory switch] --> [固定 Shape 类]
+[TreeRenderer] --> [固定树文本]
+[EditorSession] --> FilePort
+[FileGateway] ..|> FilePort
+@enduml
+```
+
+### Phase 2
+
+```plantuml
 @startuml
 skinparam componentStyle rectangle
-
-package "CLI adapter" {
-  [main / REPL]
+package "Composition" {
+  [createHost]
+  [ConfigPluginLoader]
+}
+package "Plugin Kernel" {
+  [PluginHost]
+  interface ShapeProvider
+  interface CliCommand
+  interface TreeDecorator
+  interface AttributeHandler
+}
+package "Core" {
   [CommandDispatcher]
-  [CommandLineTokenizer]
-}
-
-package "Application" {
   [EditorSession]
-  [CommandManager]
-  [Editing Commands]
-  interface FilePort
-}
-
-package "Domain" {
-  [SvgDocument]
-  [Shape hierarchy]
   [ShapeFactory]
+  [TreeRenderer]
   [SVG Parser / Serializer]
-  [Tree / Show Renderer]
 }
-
-package "Infrastructure" {
-  [FileGateway]
+package "Plugins" {
+  [Built-ins]
+  [stats / dir]
+  [box]
+  [modified-star]
 }
-
-[main / REPL] --> [CommandDispatcher]
-[CommandDispatcher] --> [EditorSession]
-[EditorSession] --> [CommandManager]
-[CommandManager] --> [Editing Commands]
-[Editing Commands] --> [SvgDocument]
-[EditorSession] --> [SVG Parser / Serializer]
-[SvgDocument] --> [Shape hierarchy]
-[SVG Parser / Serializer] --> [ShapeFactory]
-[FileGateway] ..|> FilePort
-[main / REPL] --> [FileGateway]
-[EditorSession] --> FilePort
+[createHost] --> [PluginHost]
+[ConfigPluginLoader] --> [PluginHost]
+[Built-ins] ..> ShapeProvider
+[Built-ins] ..> CliCommand
+[stats / dir] ..> CliCommand
+[box] ..> ShapeProvider
+[box] ..> AttributeHandler
+[box] ..> TreeDecorator
+[modified-star] ..> TreeDecorator
+[CommandDispatcher] --> [PluginHost]
+[EditorSession] --> [PluginHost]
+[ShapeFactory] --> [PluginHost]
+[TreeRenderer] --> TreeDecorator
 @enduml
-~~~
+```
 
-### 设计模式
+变化的关键不是把 `switch` 换成另一组条件，而是让核心只依赖契约：增加命令或图形时新增插件即可，不修改分发器和工厂。内置能力也走同一注册路径，避免“内置特权分支”。Phase 1 的领域模型、Composite 遍历、命令历史、解析器框架、序列化器和 `FilePort` 均被复用。
 
-**Command**
+## 5. 关键设计决策
 
-每个可编辑操作都是独立命令类，例如 CreateCommand、MoveCommand、GroupCommand。CommandDispatcher 只负责把命令名和参数转换成命令对象，CommandManager 统一执行并维护 undo/redo 栈。一条 CLI 编辑命令对应一个历史单元，group 等多对象操作不会拆散。
+1. 插件激活使用两阶段事务；清单验证和冲突检查都在提交前完成。
+2. 属性处理器零命中时回退到图形原生属性，单命中时委托插件，多命中时明确拒绝，避免结果依赖加载顺序。
+3. `box` 序列化为带 `data-kind="box"` 的标准 `<g>`。未加载插件时保持数据可读；插件存在但结构不满足两个必要子节点时拒绝，防止静默破坏不变量。
+4. dirty 标记与最近 IO 保存点比较，而非简单记录“执行过命令”；因此 undo 回到保存点时 `*` 会消失，子节点变化会传播到祖先。
+5. `dir` 依赖应用层 `DirectoryPort`，基础设施 `DirectoryGateway` 适配 `node:fs`；插件测试不依赖真实磁盘，另有真实临时目录集成测试。
 
-**Memento**
+完整论证见 `docs/adr/0001-transactional-plugin-registration.md`、`0002-box-persistence.md`、`0003-dirty-tree-decoration.md` 和 `0004-attribute-handler-dispatch.md`。
 
-SnapshotCommand 在执行前后保存 SvgDocument 深拷贝。执行失败时立即恢复执行前快照，因此错误命令不会留下半完成状态；undo 和 redo 也通过已保存的前后快照恢复。这个实现用内存换取了简单、可验证的原子性，适合 Phase 1 的文档规模。
+## 6. VSCode 扩展
 
-**Composite**
+扩展只负责编辑器集成，不复用 CLI 的可变领域对象：
 
-Shape 是叶子与容器的共同抽象，GroupShape 同时实现 Shape 和 ShapeContainer。move、scale、delete、set 等命令只面向 Shape；组的移动和缩放通过多态递归到子节点，不在命令层按标签写分支。
+- `SvgFileDecorationProvider` 接收 VSCode 的 URI，通过 `workspace.fs.stat` 确认为普通文件，并对大小写不敏感的 `.svg` 返回 `[]`。
+- `SvgDocumentSymbolProvider` 每次由 VSCode 回调时读取当前 `TextDocument`，调用无副作用的 `parseSvgOutline`，递归构造 `DocumentSymbol`。
+- 每个符号显示 `tag#id` 或 `tag`，范围和选择范围都映射回源码；编辑后下一次请求重新解析。
+- XML 尚未输入完整或结构不合法时返回空数组，避免扩展宿主崩溃。
 
-**Factory**
+注册/回调过程：
 
-ShapeFactory 是唯一的图形类型分派点，负责 create 参数和 SVG 元素到具体类的构造。Phase 1 仍使用 switch，后续增加插件时可以替换为 provider 注册表。按名字分派只保留在 CommandDispatcher 与 ShapeFactory 两个明确位置。
+```plantuml
+@startuml
+participant VSCode
+participant activate
+participant FileDecorationProvider
+participant DocumentSymbolProvider
+participant parseSvgOutline
+VSCode -> activate: 激活扩展
+activate -> VSCode: 注册两个 provider
+VSCode -> FileDecorationProvider: provideFileDecoration(uri)
+FileDecorationProvider --> VSCode: [] 或 undefined
+VSCode -> DocumentSymbolProvider: provideDocumentSymbols(document)
+DocumentSymbolProvider -> parseSvgOutline: 当前文本
+parseSvgOutline --> DocumentSymbolProvider: 嵌套节点
+DocumentSymbolProvider --> VSCode: DocumentSymbol[]
+@enduml
+```
 
-**Ports and Adapters**
+File Decoration 在结构上使用 VSCode 的 Provider/Adapter SPI：扩展把文件系统 URI 和 SVG 判定适配成 VSCode 要求的 `FileDecoration`。它与经典 Decorator 的共同点是“为已有资源附加展示信息”；差异是它没有包装原对象，也不改变对象调用链，因此更准确地说是框架回调中的 decoration provider，而非 GoF 对象 Decorator。CLI 的 `TreeDecorator` 则更接近可组合的展示装饰策略。
 
-应用层声明 FilePort，FileGateway 在基础设施层实现它，由 CLI 组合根注入 EditorSession。这样测试和后续存储实现不需要修改应用逻辑。
+CLI 的完整 SVG 解析器面向受支持图形、ID 唯一性和领域对象构造；VSCode Outline 只需容忍编辑中的半成品 XML并提供偏移区间。两者需求不同，因此只复用了“栈式层级解析”的思想，没有强行共享模型；这避免扩展依赖 CLI 插件装配，也避免输入半成品时抛出领域错误。
 
-### 依赖方向规则
+## 7. 测试与验证
 
-| 来源模块 | 允许依赖 | 不允许依赖 | 原因 |
-|---|---|---|---|
-| domain | domain 内部 | application、cli、infrastructure | 领域模型应能脱离交互和 IO 独立运行。 |
-| application | domain、application 内部端口 | cli、具体 infrastructure 实现 | 用例层只使用抽象能力，不绑定终端和文件系统。 |
-| infrastructure | application 端口、平台 API | cli、命令实现细节 | 基础设施只负责适配外部系统。 |
-| cli | application、domain 的错误/数值类型、infrastructure 组合 | 无额外限制 | CLI 是最外层适配器和组合根。 |
-| test | 全部生产模块 | 无 | 测试需要从外部验证组合行为。 |
-
-自查脚本确认 application 目录没有导入 infrastructure；当前依赖方向与表中规则一致。
-
-### 变化点假设
-
-1. **图形类型会增加**：当前把构造集中在 ShapeFactory，后续可以改成 ShapeProvider 注册表。Phase 1 不提前实现插件加载，避免为了未交付的 box 引入额外复杂度。
-2. **交互入口会增加**：命令对象和 EditorSession 不依赖 readline，未来 GUI、HTTP 或 agent 调用可以复用同一用例层。
-3. **存储方式会变化**：FilePort 已把文件操作隔离，后续可接内存、云存储或带版本的仓库实现。
-4. **历史策略会变化**：当前整文档快照实现清晰可靠；文档很大时可将命令改为保存最小逆操作，而不改变 CommandManager 的调用方式。
-5. **SVG 支持范围会扩大**：当前只处理要求内的六类元素和公开属性。path、use、滤镜及完整 transform 语义留到后续扩展；遇到未知元素会明确报错，不静默丢失节点。
-
-## 过程记录
-
-下面只记录对实现有实际影响的几次调整。
-
-| 阶段 | 发现的问题 | 处理与验证 |
-|---|---|---|
-| 需求拆分 | init/read/save/canvas 与普通编辑命令的历史语义不同，如果共用一个栈容易跨文档撤销。 | 把 IO 边界放进 CommandManager；IO 成功后清空历史并锁定 undo，下一条成功编辑再开启。相关行为有独立测试。 |
-| 命令实现 | group、delete 等操作涉及多处树修改，手写逆操作容易遗漏父节点和顺序。 | 采用 Command + Memento；命令失败恢复前快照，group 整体只占一个 undo 单元。 |
-| 依赖检查 | 初版 EditorSession 直接创建 FileGateway，应用层依赖了基础设施。 | 增加 FilePort，由 main.ts 注入 FileGateway；重新扫描 application 导入并跑完测试。 |
-| SVG 往返 | 初版解析器对 text 内容调用 trim，会改变合法的前后空格；缺省几何属性也过于严格。 | 保留原始文本，并按 SVG 常见规则将缺省几何值设为 0；保存读回测试保持通过。 |
-| Windows 回放 | PowerShell 默认管道编码把示例中的中文变成问号。 | 用 UTF-8 管道复现和定位，确认编辑器保存正常，并增加中文 set 命令测试。 |
-| 测试脚本 | 最初脚本内部再次调用 npm，在只有 pnpm 的环境无法执行；Node 的目录测试参数在 Windows 下也不稳定。 | 脚本直接调用 tsc 和 node，并显式列出测试文件；npm run 与 pnpm 均可使用。 |
-
-AI 在这里主要用于方案对比、生成初稿和补测试场景。每次修改都以 TypeScript 编译、命令回放或断言结果为准；发现建议与依赖规则或运行环境不一致时，先改代码再记录结论，没有直接把未验证的建议留在最终实现里。
-
-## 一致性自查
-
-### 模块划分
-
-实际目录与方案一致：domain、application、infrastructure、cli、test 和 examples 均已落地。开发中唯一明显修订是将文件系统依赖从 EditorSession 移到 FilePort + FileGateway；该修订已经反映在组件图和依赖规则中。
-
-### 依赖方向
-
-- domain 没有导入 application、cli 或 infrastructure。
-- application 没有导入 cli 或具体 infrastructure。
-- infrastructure 只实现 application/ports/FilePort。
-- CLI 作为外层负责创建 FileGateway 并注入 EditorSession。
-- switch 分派只出现在 CommandDispatcher 和 ShapeFactory；后者分别用于 create 和 read 两条构造路径。
-- 生产代码保持一类一文件；接口文件单独存放。
-
-当前未发现违反既定依赖规则的引用。
-
-## 功能完整性
-
-| 类别 | 已实现 |
+| 验证项 | 结果 |
 |---|---|
-| 文档 | init、read、save、canvas 查询与修改 |
-| 图形 | rect、circle、ellipse、line、text、g；create 支持 in 子句 |
-| 编辑 | delete、move、scale、set、group、ungroup、addto、front、back |
-| 查看 | tree、tree 指定子树、show、help |
-| 历史 | undo、redo、undo 后新编辑清空 redo、IO 边界限制 |
-| 导入 | 缺 id 自动生成并警告、重复 id 拒绝、XML 实体解码 |
-| 导出 | 标准 SVG 头、画布属性、嵌套组、文本与属性转义 |
-| 错误 | 统一由 CLI 输出 error: 前缀；失败编辑不改变文档状态 |
+| Phase 1 命令、历史、SVG 往返回归 | 11/11 |
+| 插件、端口、双装配、属性回滚 | 9/9 |
+| VSCode 文件匹配和 Outline 解析 | 3/3 |
+| TypeScript 严格编译 | CLI 与扩展均通过 |
+| Extension Development Host | 已启动并打开示例 SVG，截图见 `docs/images/vscode-extension-running.png` |
 
-box 明确属于后续插件阶段，本版本按规范返回 unknown shape type。
+CLI 回放见 `doc/transcript/`；指标由 `scripts/generate-metrics.mjs` 从当前源码和 `final..HEAD` Git 差异生成，见 `docs/metrics/`。扩展截图的复现方式是打开 `vscode-extension`、按 F5，再打开 `examples/outline-demo.svg`；仓库内 `.vscode/settings.json` 强制用文本编辑器打开 SVG，以便查看 Outline。
 
-## 质量保证手段
+## 8. AI 协作检查与修正
 
-1. **严格类型检查**：tsconfig 开启 strict、noUncheckedIndexedAccess 和 exactOptionalPropertyTypes；npm run check 会先执行完整编译。
-2. **自动化测试**：11 个测试覆盖六类图形、组合结构、z-order、删除恢复、错误原子性、redo 清空、IO 历史边界、缺 id、重复 id、中文文本和保存读回。
-3. **真实命令回放**：examples/flowchart.commands.txt 通过标准输入运行，生成 examples/flowchart.svg，再由 read 命令读回并比较结构。
-4. **架构扫描**：检查 switch 位置、应用层到基础设施的导入和一类一文件情况，防止实现逐步退化成过程式分派。
-5. **错误路径检查**：重复 id、非法缩放、未知属性、错误容器、祖先与子孙同时分组、文件读写失败均有明确错误，且关键错误场景验证了状态不变。
+AI 用于拆分扩展点、生成候选测试和文档初稿，但所有结论都经过编译、自动化测试或实际 Extension Host 验证。主要检查和修正如下：
 
-本地最终检查命令：
+| AI 初始建议/实现风险 | 人工与测试检查 | 最终修正 |
+|---|---|---|
+| 激活时直接写全局注册表 | 构造“先注册后抛错”插件，发现会留下半个插件 | 改为临时注册事务，验证完成后一次提交 |
+| 属性插件可按顺序取第一个匹配 | 两个插件同时声明同一属性时结果依赖加载顺序 | 多匹配明确报 `ambiguous attribute handler` |
+| box 可完全隐藏为自定义 XML | 未安装插件时无法读回，兼容性差 | 使用标准 `g + data-kind`，无插件降级为 `g` |
+| dirty 用布尔值记录 | undo 回保存点仍可能显示星号 | 保存序列化基线，按当前状态比较并向祖先传播 |
+| dir 直接调用 `node:fs` | 单元测试依赖机器目录且违反依赖方向 | 增加 `DirectoryPort` / `DirectoryGateway` Adapter |
+| 仅测试成功加载 | 缺少清单错误、默认导出、重复注册和回滚证据 | 增加加载器失败矩阵并验证后续插件继续加载 |
+| SVG Outline 复用严格领域解析器 | 编辑一半的 XML 会频繁抛错 | 提取容错、无副作用的轻量 Outline 解析器 |
 
-~~~bash
-npm run check
-~~~
-
-预期结果为 TypeScript 编译成功，11 个测试全部通过。
+最终没有把未经验证的 AI 输出直接当作事实：测试数由 Node test runner 输出，指标由脚本生成，Git 标签在完整检查后创建。

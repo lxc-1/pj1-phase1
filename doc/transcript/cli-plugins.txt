@@ -1,0 +1,11 @@
+Command plugin replay
+=====================
+> init
+canvas 800x600 created
+> stats
+(total 0, containers 0)
+> dir
+[DIR]  ...
+[FILE] ...
+
+`dir` 的具体条目取决于运行目录。自动化测试使用 DirectoryPort 替身验证目录优先、名称稳定排序、隐藏项、空目录和读取失败；另用真实临时目录验证 DirectoryGateway。

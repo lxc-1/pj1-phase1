@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="220" viewBox="0 0 480 220">
+  <g id="flowchart">
+    <rect id="start" x="40" y="40" width="160" height="60" fill="#f5a623"/>
+    <text x="85" y="76">Start</text>
+    <g id="nested">
+      <circle id="status" cx="330" cy="70" r="30" fill="#4caf50"/>
+    </g>
+  </g>
+</svg>

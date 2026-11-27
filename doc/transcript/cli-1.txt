@@ -1,0 +1,16 @@
+Phase 1 compatibility replay
+============================
+> init 640 480
+canvas 640x480 created
+> create rect r1 10 20 100 50
+rect#r1 created
+> move r1 5 5
+rect#r1 moved by (5,5)
+> tree
+svg (640x480) *
+└── rect#r1  x=15 y=25 w=100 h=50 *
+> undo
+rect#r1 moved back by (-5,-5)
+> tree
+svg (640x480) *
+└── rect#r1  x=10 y=20 w=100 h=50 *
